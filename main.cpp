@@ -404,27 +404,39 @@ void setup()
     // crea semaforo binario usato per sincronizzare sweep completion
     sweepDoneSem = xSemaphoreCreateBinary();
 
-    // avvia il manager ciclo infinito
+
+    // Start the main cycle manager on core 1
     xTaskCreatePinnedToCore(loop_0_core, "cycle", 8192, NULL, 2, NULL, 1);
 }
 
+/**********************************
+ *       ARDUINO MAIN LOOP        *
+ **********************************/
 void loop()
 {
+    // Empty - all work is done in FreeRTOS tasks
 }
 
+/**********************************
+ *     FREERTOS TASK FUNCTIONS    *
+ **********************************/
+
+/**
+ * Core 0 Task - Main Cycle Manager
+ * Coordinates WiFi sniffing and monitoring cycles
+ */
 void loop_0_core(void *pv)
 {
     (void)pv;
     for (;;)
     {
         Serial.println("[CYCLE] Launching sweep task...");
-        // resetta il flag prima di partire
         monitorDone = false;
 
-        // lancia sweepTask (si darà sweepDoneSem al termine)
+        // Launch sweep task (signals sweepDoneSem when complete)
         xTaskCreatePinnedToCore(loop_sniffer, "sweep", 4096, NULL, 1, NULL, 1);
 
-        // aspetta che lo sweep finisca
+        // Wait for sweep to complete
         if (xSemaphoreTake(sweepDoneSem, pdMS_TO_TICKS(SWEEP_DURATION_MS + 5000)) == pdTRUE)
         {
             Serial.println("[CYCLE] Sweep confirmed finished.");
@@ -1032,266 +1044,72 @@ void loop_1_core(void *pvParameters)
         {
             press_long_time_button();
             ESP.restart();
-        }
     }
 }
 
+/**********************************
+ *     UTILITY FUNCTIONS          *
+ **********************************/
+
+/**
+ * Convert wind direction in degrees to 16-point compass direction (0-15)
+ * Uses nearest neighbor approach for intermediate values
+ * @param dire Wind direction in degrees (0-359)
+ * @return Compass direction index (0=N, 4=E, 8=S, 12=W)
+ */
 int dir_wind_fix(int dire)
 {
-    int dir = 0;
-    if (dire == 0)
-    {
-        dir = 0;
+    // Compass points: 0=N, 1=NNE, 2=NE, 3=ENE, 4=E, etc.
+    // Each direction covers 22.5 degrees (360/16)
+    const int points[] = {0, 22, 45, 67, 90, 112, 135, 157, 180, 202, 225, 247, 270, 292, 315, 337, 360};
+    
+    // Handle wraparound at 360 degrees
+    if (dire >= 337 || dire == 0) {
+        return (dire >= 348 || dire == 0) ? 0 : 15;
     }
-    else if ((dire > 0) and (dire < 22))
-    {
-        if (dire < (22 - dire))
-        {
-            dir = 0;
+    
+    // Find the nearest compass point
+    for (int i = 0; i < 16; i++) {
+        if (dire == points[i]) {
+            return i;
         }
-        else
-        {
-            dir = 1;
-        }
-    }
-    else if (dire == 22)
-    {
-        dir = 1;
-    }
-    else if ((dire > 22) and (dire < 45))
-    {
-        if ((dire - 22) < (45 - dire))
-        {
-            dir = 1;
-        }
-        else
-        {
-            dir = 2;
+        if (dire > points[i] && dire < points[i + 1]) {
+            int mid = (points[i] + points[i + 1]) / 2;
+            return (dire < mid) ? i : i + 1;
         }
     }
-    else if (dire == 45)
-    {
-        dir = 2;
-    }
-    else if ((dire > 45) and (dire < 67))
-    {
-        if ((dire - 45) < (67 - dire))
-        {
-            dir = 2;
-        }
-        else
-        {
-            dir = 3;
-        }
-    }
-    else if (dire == 67)
-    {
-        dir = 3;
-    }
-    else if ((dire > 67) and (dire < 90))
-    {
-        if ((dire - 67) < (90 - dire))
-        {
-            dir = 3;
-        }
-        else
-        {
-            dir = 4;
-        }
-    }
-    else if (dire == 90)
-    {
-        dir = 4;
-    }
-    else if ((dire > 90) and (dire < 112))
-    {
-        if ((dire - 90) < (112 - dire))
-        {
-            dir = 4;
-        }
-        else
-        {
-            dir = 5;
-        }
-    }
-    else if (dire == 112)
-    {
-        dir = 5;
-    }
-    else if ((dire > 112) and (dire < 135))
-    {
-        if ((dire - 112) < (135 - dire))
-        {
-            dir = 5;
-        }
-        else
-        {
-            dir = 6;
-        }
-    }
-    else if (dire == 135)
-    {
-        dir = 6;
-    }
-    else if ((dire > 135) and (dire < 157))
-    {
-        if ((dire - 135) < (157 - dire))
-        {
-            dir = 6;
-        }
-        else
-        {
-            dir = 7;
-        }
-    }
-    else if (dire == 157)
-    {
-        dir = 7;
-    }
-    else if ((dire > 157) and (dire < 180))
-    {
-        if ((dire - 157) < (180 - dire))
-        {
-            dir = 7;
-        }
-        else
-        {
-            dir = 8;
-        }
-    }
-    else if (dire == 180)
-    {
-        dir = 8;
-    }
-    else if ((dire > 180) and (dire < 202))
-    {
-        if ((dire - 180) < (202 - dire))
-        {
-            dir = 8;
-        }
-        else
-        {
-            dir = 9;
-        }
-    }
-    else if (dire == 202)
-    {
-        dir = 9;
-    }
-    else if ((dire > 202) and (dire < 225))
-    {
-        if ((dire - 202) < (225 - dire))
-        {
-            dir = 9;
-        }
-        else
-        {
-            dir = 10;
-        }
-    }
-    else if (dire == 225)
-    {
-        dir = 10;
-    }
-    else if ((dire > 225) and (dire < 247))
-    {
-        if ((dire - 225) < (247 - dire))
-        {
-            dir = 10;
-        }
-        else
-        {
-            dir = 11;
-        }
-    }
-    else if (dire == 247)
-    {
-        dir = 11;
-    }
-    else if ((dire > 247) and (dire < 270))
-    {
-        if ((dire - 247) < (270 - dire))
-        {
-            dir = 11;
-        }
-        else
-        {
-            dir = 12;
-        }
-    }
-    else if (dire == 270)
-    {
-        dir = 12;
-    }
-    else if ((dire > 270) and (dire < 292))
-    {
-        if ((dire - 270) < (292 - dire))
-        {
-            dir = 12;
-        }
-        else
-        {
-            dir = 13;
-        }
-    }
-    else if (dire == 292)
-    {
-        dir = 13;
-    }
-    else if ((dire > 292) and (dire < 315))
-    {
-        if ((dire - 292) < (315 - dire))
-        {
-            dir = 13;
-        }
-        else
-        {
-            dir = 14;
-        }
-    }
-    else if (dire == 315)
-    {
-        dir = 14;
-    }
-    else if ((dire > 315) and (dire < 337))
-    {
-        if ((dire - 315) < (337 - dire))
-        {
-            dir = 14;
-        }
-        else
-        {
-            dir = 15;
-        }
-    }
-    else if (dire == 337)
-    {
-        dir = 15;
-    }
-    else if ((dire > 337) and (dire < 359))
-    {
-        if ((dire - 337) < (359 - dire))
-        {
-            dir = 15;
-        }
-        else
-        {
-            dir = 0;
-        }
-    }
-    return dir;
+    
+    return 0; // Default to North
 }
+        {
+            dir = 2;
+        }
+        else
 
+/**
+ * Round float to 2 decimal places
+ * @param value Float value to round
+ * @return Rounded value
+ */
 float round_float(float value)
 {
     return (int)(value * 100 + 0.5) / 100.0;
 }
 
+/**********************************
+ *     HARDWARE FUNCTIONS         *
+ **********************************/
+
+/**
+ * Initialize and test relay
+ * @param relayPin GPIO pin number for the relay
+ * @return true if relay is functioning, false otherwise
+ */
 bool init_relay(int relayPin)
 {
-    pinMode(relayPin, OUTPUT);     // Inizializzo il relay
-    digitalWrite(relayPin, HIGH);  // Provo ad attivarlo
-    vTaskDelay(pdMS_TO_TICKS(10)); // Piccola attesa per stabilizzazione
+    pinMode(relayPin, OUTPUT);
+    digitalWrite(relayPin, HIGH);
+    vTaskDelay(pdMS_TO_TICKS(10));
 
     if (digitalRead(relayPin) != HIGH)
     {
