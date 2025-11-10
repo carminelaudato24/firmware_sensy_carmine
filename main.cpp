@@ -1,9 +1,253 @@
 #include "main.h"
 
+/**********************************
+ *   GLOBAL VARIABLE DEFINITIONS  *
+ **********************************/
+
+// System State Flags
+bool arrived = false;
+bool daresettare = false;
+bool sd = false;
+bool connected = false;
+bool conf = false;
+bool AP = false;
+bool wifi = false;
+bool accesspoint = false;
+
+// Sensor Status Flags
+bool sps = false, ozone = false, pmsa003 = false, gas = false, sht = false;
+bool ane = false, low = false, lux = false, soil = false;
+bool sen55 = false, scd30 = false, scd41 = false, mics4514 = false;
+
+// Hardware Control Flags
+bool relay1 = false, relay2 = false;
+
+// Device Information
+char myConcatenation[12] = {0};
+String topic = "";
+String nameBinESP = "";
+String nameBinServer;
+String topicListen;
+String timezone_it = "CET-1CEST,M3.5.0,M10.5.0/3";
+const char *verionBoard = STR(YEAR) "V" STR(VERSION);
+
+// Counters and Control Variables
+int dir = 0;
+int count = 0;
+int i2cControl = 0;
+int GasCicle = 0;
+int saveCounterSD = 0;
+int saveCounterSPIFFS = 0;
+int epochs = 0;
+int tmpRelay = 0, tmpRelay1 = 0, tmpPausa = 0, tmpTotale = 0;
+int resetCount = 0;
+
+// Timing Variables
+unsigned long timeNow = 0;
+unsigned long timeLast = 0;
+unsigned long diffe = 0;
+
+// Button State (Volatile for ISR)
+volatile int state = LOW;
+volatile int state_short = LOW;
+volatile int state_long = LOW;
+volatile unsigned long current_high = 0;
+volatile unsigned long current_low = 0;
+
+// Hardware Object Instances
+AsyncWebServer server(80);
+TaskHandle_t Task1 = NULL;
+TaskHandle_t Task2 = NULL;
+BH1750 lightMeter;
+
+// Gas Sensors
+DFRobot_MICS_I2C mics(&Wire, MICS_I2C_ADDRESS);
+DFRobot_OzoneSensor Ozone;
+GAS_GMXXX<TwoWire> sensore;
+
+// Particulate Matter Sensor
+SerialPM pms(PMSA003, RX_PMS_PIN, TX_PMS_PIN);
+
+// Temperature & Humidity Sensors
+SHT21 sht21;
+SensirionI2CSen5x sen5x;
+SensirionI2cScd30 scd3x;
+SensirionI2cScd4x scd4x;
+
+// Modbus Sensors
+ModbusSensorLibrary sensors(RO_PIN, DI_PIN, DE_PIN, RE_PIN);
+
+// GPS
+SFE_UBLOX_GNSS myGNSS;
+int GPSBaud = 9600;
+double latitude = 0.0;
+double longitude = 0.0;
+byte SIV = 0;
+
+// SPI and Network Clients
+SPIClass spi = SPIClass();
+WiFiClient clientWifi;
+WiFiClient clientota;
+MQTTClient clientMQTT(512);
+
+// Pollutant Tracking
+std::vector<String> Pollutants;
+std::vector<String> PollutantsMissing;
+
+// Sensor Data
+float O3 = 0.0;
+float adc1_O3 = 0.0, adc2_O3 = 0.0;
+
+float no2 = 0.0, c2h5oh = 0.0, voc = 0.0, co = 0.0, nh3 = 0.0;
+
+// Gas Sensor Calibration Constants
+float GM102B_init = 1.41, GM102B_dV = -1.03, GM102B_ppm = 5;
+float GM302B_init = 0.94, GM302B_dV = -0.46, GM302B_ppm = 50;
+float GM502B_init = 1.42, GM502B_dV = -0.89, GM502B_ppm = 50;
+float GM702B_init = 1.22, GM702B_dV = 0.87, GM702B_ppm = 150;
+
+// Particulate Matter Data
+float pmAe1_0 = 0.0, pmAe2_5 = 0.0, pmAe10_0 = 0.0;
+float pmAe1_0Test = 0.0, pmAe2_5Test = 0.0, pmAe10_0Test = 0.0;
+
+// SEN55 Sensor Data
+float sen55_temp = 0.0, sen55_hum = 0.0;
+float no2_index = 0.0, voc_index = 0.0;
+
+// SCD30 CO2 Sensor Data
+float scd30_temp = 0.0, scd30_hum = 0.0, scd30_co2 = 0.0;
+
+// SCD41 CO2 Sensor Data
+float scd41_temp = 0.0, scd41_hum = 0.0;
+uint16_t scd41_co2 = 0;
+
+// Anemometer Data
+short windDirection_ane = 0;
+float windSpeed_ane = 0.0, temperature_ane = 0.0, humidity_ane = 0.0, pressure_ane = 0.0;
+
+// Soil Moisture Sensor Data
+float soil_ph = 0.0, soil_temperature = 0.0, soil_humidity = 0.0;
+int soil_conductivity = 0;
+float soil_nitrogen = 0.0, soil_phosphorus = 0.0, soil_potassium = 0.0;
+
+// JSON Data Management
+JsonDocument checkSensor;
+JsonDocument doc;
+JsonDocument info;
+char stringCheckSensor[512];
+char stringInfo[512];
+char jsonOutput[512];
+String jsonWifi = "";
+
+// Network Configuration
+const char *ntpServer = "pool.ntp.org";
+const char *ntpServer2 = "ntp.unisa.it";
+char ssidAP[18];
+char psswdAP[10];
+char psswdAPssid[10];
+String eeprom_ssid = "";
+String eeprom_psswd = "";
+bool arrivedlow = false;
+
+// MQTT & Server Configuration
+const char *mqtt_server = "beta.sensesquare.eu";
+int portaMQTT = 1883;
+String host = "sensy.sensesquare.eu";
+int port = 5000;
+long contentLength = 0;
+bool isValidContentType = false;
+bool GPSsensor = false;
+
+// Gas Calibration Tables
+const float gm102b_rh_offset[4][7] PROGMEM = {
+    {-10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0},
+    {1.71, 1.58, 1.45, 1.39, 1.12, 1.00, 0.89},
+    {1.49, 1.32, 1.28, 1.08, 0.99, 0.88, 0.71},
+    {1.28, 1.15, 10.9, 0.90, 0.86, 0.71, 0.68}
+};
+
+const float gm102b_u2gas[2][12] PROGMEM = {
+    {0.0, 0.21, 0.39, 0.7, 0.95, 1.15, 1.35, 1.45, 1.6, 1.69, 1.79, 1.81},
+    {0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0}
+};
+
+const float gm302b_rh_offset[4][13] PROGMEM = {
+    {-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0},
+    {1.71, 1.61, 1.58, 1.50, 1.42, 1.30, 1.25, 1.18, 1.15, 1.12, 1.00, 0.92, 0.88},
+    {1.45, 1.36, 1.33, 1.28, 1.20, 1.11, 1.08, 1.00, 0.98, 0.95, 0.85, 0.79, 0.73},
+    {1.27, 1.20, 1.18, 1.10, 1.05, 0.95, 0.92, 0.88, 0.86, 0.81, 0.72, 0.69, 0.64}
+};
+
+const float gm302b_u2gas[2][11] PROGMEM = {
+    {1.25, 1.5, 2.0, 2.25, 2.5, 3.1, 3.3, 3.6, 3.7, 3.8, 3.85},
+    {0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0}
+};
+
+const float gm502b_rh_offset[4][13] PROGMEM = {
+    {-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0},
+    {1.71, 1.62, 1.54, 1.50, 1.42, 1.30, 1.25, 1.16, 1.14, 1.11, 1.00, 0.92, 0.88},
+    {1.45, 1.38, 1.35, 1.28, 1.21, 1.11, 1.08, 1.00, 0.98, 0.96, 0.85, 0.79, 0.75},
+    {1.25, 1.20, 1.18, 1.10, 1.05, 0.95, 0.92, 0.88, 0.86, 0.81, 0.73, 0.68, 0.62}
+};
+
+const float gm502b_u2gas[2][9] PROGMEM = {
+    {2.52, 2.90, 3.20, 3.40, 3.60, 3.90, 4.05, 4.15, 4.20},
+    {0.0, 1.0, 3.5, 5.0, 10.0, 30.0, 50.0, 80.0, 100.0}
+};
+
+const float gm702b_rh_offset[4][7] PROGMEM = {
+    {-10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0},
+    {1.71, 1.58, 1.45, 1.38, 1.13, 1.01, 0.88},
+    {1.47, 1.32, 1.28, 1.08, 0.98, 0.88, 0.72},
+    {1.28, 1.15, 1.08, 0.90, 0.87, 0.71, 0.68}
+};
+
+const float gm702b_u2gas[2][9] PROGMEM = {
+    {0.25, 0.65, 0.98, 1.35, 1.8, 1.98, 2.1, 2.38, 2.42},
+    {0.0, 5.0, 10.0, 20.0, 50.0, 100.0, 160.0, 500.0, 1000.0}
+};
+
+// WiFi Sniffer Configuration
+const int HOP_INTERVAL_MS = 200;
+const int CHANNEL_MIN = 1;
+const int CHANNEL_MAX = 13;
+const unsigned long PRINT_INTERVAL_MS = 30000;
+
+const uint32_t INACTIVITY_TIMEOUT_MS = 60 * 1000UL;
+const uint32_t ACTIVE_WINDOW_MS = 120 * 1000UL;
+const uint32_t FIXED_THRESHOLD_MS = 10 * 60 * 1000UL;
+const uint32_t DEVICE_FORGET_MS = 24UL * 60 * 60 * 1000UL;
+
+// WiFi Sniffer Global State
+DeviceInfo devices[MAX_DEVICES];
+int devicesCount = 0;
+portMUX_TYPE devicesMux = portMUX_INITIALIZER_UNLOCKED;
+
+static QueueHandle_t _pktQueue = NULL;
+QueueHandle_t pktQueue = NULL;
+volatile uint32_t droppedPackets = 0;
+
+// Channel hop control
+static TaskHandle_t channelHopHandle = NULL;
+static volatile bool channelHopShouldStop = false;
+
+// MQTT callbacks
+mqtt_disconnect_cb_t mqttDisconnectCb = NULL;
+mqtt_reconnect_cb_t mqttReconnectCb = NULL;
+
+const unsigned long SWEEP_DURATION_MS = 20000UL;
+SemaphoreHandle_t sweepDoneSem = NULL;
+volatile bool monitorDone = false;
+int num_devices_sniffed = 0;
+int avg_time_per_device = 0;
+
+/**********************************
+ *       ARDUINO SETUP            *
+ **********************************/
 void setup()
 {
 
-    Serial.begin(9600); // monitor Seriale
+    Serial.begin(9600);
     Serial.println(F("Start Program..."));
 
 #if LED_TYPE == 2
@@ -15,17 +259,17 @@ void setup()
     neopixelWrite(LEDRGB_PIN, 0, 0, 255);
 #endif
 
-    // create a task that will be executed in the loop_1_core() function, with priority 1 and executed on core 1
+    // Create task for core 1
     xTaskCreatePinnedToCore(
-        loop_1_core, /* Task function. */
-        "Task2",     /* name of task. */
-        10000,       /* Stack size of task */
-        NULL,        /* parameter of the task */
-        1,           /* priority of the task */
-        &Task2,      /* Task handle to keep track of created task */
-        1);          /* pin task to core 1 */
+        loop_1_core,
+        "Task2",
+        10000,
+        NULL,
+        1,
+        &Task2,
+        1);
 
-    EEPROM.begin(512); // inizializzo EEprom
+    EEPROM.begin(512);
 
 #if defined(BUTTON_RESET_PIN)
     pinMode(BUTTON_RESET_PIN, INPUT);
@@ -33,9 +277,6 @@ void setup()
 #endif
 
     check_vergin_eeprom();
-
-    // delete_info_sensy();
-    // delete_wifi_settings();
 
     vTaskDelay(pdMS_TO_TICKS(500));
     get_mac_address();
@@ -163,27 +404,39 @@ void setup()
     // crea semaforo binario usato per sincronizzare sweep completion
     sweepDoneSem = xSemaphoreCreateBinary();
 
-    // avvia il manager ciclo infinito
+
+    // Start the main cycle manager on core 1
     xTaskCreatePinnedToCore(loop_0_core, "cycle", 8192, NULL, 2, NULL, 1);
 }
 
+/**********************************
+ *       ARDUINO MAIN LOOP        *
+ **********************************/
 void loop()
 {
+    // Empty - all work is done in FreeRTOS tasks
 }
 
+/**********************************
+ *     FREERTOS TASK FUNCTIONS    *
+ **********************************/
+
+/**
+ * Core 0 Task - Main Cycle Manager
+ * Coordinates WiFi sniffing and monitoring cycles
+ */
 void loop_0_core(void *pv)
 {
     (void)pv;
     for (;;)
     {
         Serial.println("[CYCLE] Launching sweep task...");
-        // resetta il flag prima di partire
         monitorDone = false;
 
-        // lancia sweepTask (si darà sweepDoneSem al termine)
+        // Launch sweep task (signals sweepDoneSem when complete)
         xTaskCreatePinnedToCore(loop_sniffer, "sweep", 4096, NULL, 1, NULL, 1);
 
-        // aspetta che lo sweep finisca
+        // Wait for sweep to complete
         if (xSemaphoreTake(sweepDoneSem, pdMS_TO_TICKS(SWEEP_DURATION_MS + 5000)) == pdTRUE)
         {
             Serial.println("[CYCLE] Sweep confirmed finished.");
@@ -791,266 +1044,72 @@ void loop_1_core(void *pvParameters)
         {
             press_long_time_button();
             ESP.restart();
-        }
     }
 }
 
+/**********************************
+ *     UTILITY FUNCTIONS          *
+ **********************************/
+
+/**
+ * Convert wind direction in degrees to 16-point compass direction (0-15)
+ * Uses nearest neighbor approach for intermediate values
+ * @param dire Wind direction in degrees (0-359)
+ * @return Compass direction index (0=N, 4=E, 8=S, 12=W)
+ */
 int dir_wind_fix(int dire)
 {
-    int dir = 0;
-    if (dire == 0)
-    {
-        dir = 0;
+    // Compass points: 0=N, 1=NNE, 2=NE, 3=ENE, 4=E, etc.
+    // Each direction covers 22.5 degrees (360/16)
+    const int points[] = {0, 22, 45, 67, 90, 112, 135, 157, 180, 202, 225, 247, 270, 292, 315, 337, 360};
+    
+    // Handle wraparound at 360 degrees
+    if (dire >= 337 || dire == 0) {
+        return (dire >= 348 || dire == 0) ? 0 : 15;
     }
-    else if ((dire > 0) and (dire < 22))
-    {
-        if (dire < (22 - dire))
-        {
-            dir = 0;
+    
+    // Find the nearest compass point
+    for (int i = 0; i < 16; i++) {
+        if (dire == points[i]) {
+            return i;
         }
-        else
-        {
-            dir = 1;
-        }
-    }
-    else if (dire == 22)
-    {
-        dir = 1;
-    }
-    else if ((dire > 22) and (dire < 45))
-    {
-        if ((dire - 22) < (45 - dire))
-        {
-            dir = 1;
-        }
-        else
-        {
-            dir = 2;
+        if (dire > points[i] && dire < points[i + 1]) {
+            int mid = (points[i] + points[i + 1]) / 2;
+            return (dire < mid) ? i : i + 1;
         }
     }
-    else if (dire == 45)
-    {
-        dir = 2;
-    }
-    else if ((dire > 45) and (dire < 67))
-    {
-        if ((dire - 45) < (67 - dire))
-        {
-            dir = 2;
-        }
-        else
-        {
-            dir = 3;
-        }
-    }
-    else if (dire == 67)
-    {
-        dir = 3;
-    }
-    else if ((dire > 67) and (dire < 90))
-    {
-        if ((dire - 67) < (90 - dire))
-        {
-            dir = 3;
-        }
-        else
-        {
-            dir = 4;
-        }
-    }
-    else if (dire == 90)
-    {
-        dir = 4;
-    }
-    else if ((dire > 90) and (dire < 112))
-    {
-        if ((dire - 90) < (112 - dire))
-        {
-            dir = 4;
-        }
-        else
-        {
-            dir = 5;
-        }
-    }
-    else if (dire == 112)
-    {
-        dir = 5;
-    }
-    else if ((dire > 112) and (dire < 135))
-    {
-        if ((dire - 112) < (135 - dire))
-        {
-            dir = 5;
-        }
-        else
-        {
-            dir = 6;
-        }
-    }
-    else if (dire == 135)
-    {
-        dir = 6;
-    }
-    else if ((dire > 135) and (dire < 157))
-    {
-        if ((dire - 135) < (157 - dire))
-        {
-            dir = 6;
-        }
-        else
-        {
-            dir = 7;
-        }
-    }
-    else if (dire == 157)
-    {
-        dir = 7;
-    }
-    else if ((dire > 157) and (dire < 180))
-    {
-        if ((dire - 157) < (180 - dire))
-        {
-            dir = 7;
-        }
-        else
-        {
-            dir = 8;
-        }
-    }
-    else if (dire == 180)
-    {
-        dir = 8;
-    }
-    else if ((dire > 180) and (dire < 202))
-    {
-        if ((dire - 180) < (202 - dire))
-        {
-            dir = 8;
-        }
-        else
-        {
-            dir = 9;
-        }
-    }
-    else if (dire == 202)
-    {
-        dir = 9;
-    }
-    else if ((dire > 202) and (dire < 225))
-    {
-        if ((dire - 202) < (225 - dire))
-        {
-            dir = 9;
-        }
-        else
-        {
-            dir = 10;
-        }
-    }
-    else if (dire == 225)
-    {
-        dir = 10;
-    }
-    else if ((dire > 225) and (dire < 247))
-    {
-        if ((dire - 225) < (247 - dire))
-        {
-            dir = 10;
-        }
-        else
-        {
-            dir = 11;
-        }
-    }
-    else if (dire == 247)
-    {
-        dir = 11;
-    }
-    else if ((dire > 247) and (dire < 270))
-    {
-        if ((dire - 247) < (270 - dire))
-        {
-            dir = 11;
-        }
-        else
-        {
-            dir = 12;
-        }
-    }
-    else if (dire == 270)
-    {
-        dir = 12;
-    }
-    else if ((dire > 270) and (dire < 292))
-    {
-        if ((dire - 270) < (292 - dire))
-        {
-            dir = 12;
-        }
-        else
-        {
-            dir = 13;
-        }
-    }
-    else if (dire == 292)
-    {
-        dir = 13;
-    }
-    else if ((dire > 292) and (dire < 315))
-    {
-        if ((dire - 292) < (315 - dire))
-        {
-            dir = 13;
-        }
-        else
-        {
-            dir = 14;
-        }
-    }
-    else if (dire == 315)
-    {
-        dir = 14;
-    }
-    else if ((dire > 315) and (dire < 337))
-    {
-        if ((dire - 315) < (337 - dire))
-        {
-            dir = 14;
-        }
-        else
-        {
-            dir = 15;
-        }
-    }
-    else if (dire == 337)
-    {
-        dir = 15;
-    }
-    else if ((dire > 337) and (dire < 359))
-    {
-        if ((dire - 337) < (359 - dire))
-        {
-            dir = 15;
-        }
-        else
-        {
-            dir = 0;
-        }
-    }
-    return dir;
+    
+    return 0; // Default to North
 }
+        {
+            dir = 2;
+        }
+        else
 
+/**
+ * Round float to 2 decimal places
+ * @param value Float value to round
+ * @return Rounded value
+ */
 float round_float(float value)
 {
     return (int)(value * 100 + 0.5) / 100.0;
 }
 
+/**********************************
+ *     HARDWARE FUNCTIONS         *
+ **********************************/
+
+/**
+ * Initialize and test relay
+ * @param relayPin GPIO pin number for the relay
+ * @return true if relay is functioning, false otherwise
+ */
 bool init_relay(int relayPin)
 {
-    pinMode(relayPin, OUTPUT);     // Inizializzo il relay
-    digitalWrite(relayPin, HIGH);  // Provo ad attivarlo
-    vTaskDelay(pdMS_TO_TICKS(10)); // Piccola attesa per stabilizzazione
+    pinMode(relayPin, OUTPUT);
+    digitalWrite(relayPin, HIGH);
+    vTaskDelay(pdMS_TO_TICKS(10));
 
     if (digitalRead(relayPin) != HIGH)
     {

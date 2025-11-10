@@ -1,5 +1,14 @@
 /**********************************
- *        LIBRERIE INCLUSE        *
+ * SENSY FIRMWARE - ESP32 S3
+ * Environmental Monitoring Station
+ * Author: Carmine Laudato
+ **********************************/
+
+#ifndef MAIN_H
+#define MAIN_H
+
+/**********************************
+ *       SYSTEM LIBRARIES         *
  **********************************/
 #include <Arduino.h>
 #include <Wire.h>
@@ -8,25 +17,38 @@
 #include <SoftwareSerial.h>
 #include <time.h>
 #include <TimeLib.h>
+#include <vector>
 
-
-// Librerie sensori
+/**********************************
+ *       SENSOR LIBRARIES         *
+ **********************************/
+// Temperature & Humidity Sensors
 #include "SHT21.h"
-#include <Multichannel_Gas_GMXXX.h>
-#include "DFRobot_OzoneSensor.h"
-#include "PMserial.h"
-#include "DFRobot_MICS.h"
-#include <sps30.h>
 #include "SensirionI2CSen5x.h"
 #include <SensirionI2cScd30.h>
 #include <SensirionI2cScd4x.h>
+
+// Gas Sensors
+#include <Multichannel_Gas_GMXXX.h>
+#include "DFRobot_OzoneSensor.h"
+#include "DFRobot_MICS.h"
+
+// Particulate Matter Sensors
+#include "PMserial.h"
+#include <sps30.h>
+
+// Light Sensor
 #include <BH1750.h>
+
+// Environmental Sensors (Modbus)
 #include <ModbusSensorLibrary.h>
 
-// Libreria GPS
+// GPS
 #include <SparkFun_u-blox_GNSS_Arduino_Library.h>
 
-// Librerie WiFi e MQTT
+/**********************************
+ *     NETWORK & COMM LIBRARIES   *
+ **********************************/
 #include "WiFi.h"
 #include <WiFiClient.h>
 #include <MQTT.h>
@@ -40,54 +62,60 @@
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 
-// OTA e aggiornamenti
+// OTA Updates
 #include <Update.h>
 
-// File system
+/**********************************
+ *     STORAGE LIBRARIES          *
+ **********************************/
 #include "FS.h"
 #include "SPIFFS.h"
 #include "SD.h"
 #include "SPI.h"
 
-// Libreria JSON
+/**********************************
+ *      DATA FORMAT LIBRARIES     *
+ **********************************/
 #include "ArduinoJson.h"
 
-// Libreria personalizzata
-//#include "hywdc6e-lib.h"
-
-#include <vector>
-
 /**********************************
- *      DEFINIZIONI GENERALI      *
+ *       SYSTEM CONFIGURATION     *
  **********************************/
+// Communication Protocols
 #define SP30_COMMS I2C_COMMS
 #define MODBUSRTU_REDE
 #define SCD30_I2C_ADDR_61 0x61
+
+// Sensor Configuration
 #define COLLECT_NUMBER 20
 #define Ozone_IICAddress ADDRESS_3
+#define CALIBRATION_TIME 1
+#define MICS_I2C_ADDRESS MICS_ADDRESS_0
+
+// Modbus Configuration
 #define SLAVE_ID 1
 #define REG_BASE 0
 #define REG_COUNT 38
-#define uS_TO_S_FACTOR 1000000
+
+// Power Management
+#define uS_TO_S_FACTOR 1000000ULL
 #define TIME_TO_SLEEP 540
 
+// Board-Specific Configuration
 #if defined(SENSY_2021_V4_WHITE)
 #define RESPONSE_TIMEOUT 5000
 #endif
 
-// MICS4514
-#define CALIBRATION_TIME 1
-#define MICS_I2C_ADDRESS MICS_ADDRESS_0
-
+// String Conversion Macros
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
 
 /**********************************
- *     STRUTTURE DATI SENSORI     *
+ *       DATA STRUCTURES          *
  **********************************/
-// Anemometro
-struct dataset_t
-{
+
+// Anemometer Data Structure
+struct dataset_t {
     uint16_t DeviceState;
     uint16_t WindDirection;
     float WindSpeed;
@@ -114,262 +142,250 @@ struct dataset_t
 };
 
 /**********************************
- *   DICHIARAZIONI GLOBALI VARI   *
+ *       GLOBAL VARIABLES         *
  **********************************/
-int dir = 0;
-int count = 0;
-bool arrived = false;
-bool daresettare = false;
-bool sd = false;
-bool connected = false;
-bool conf = false;
-bool AP = false;
-bool wifi = false;
 
-char myConcatenation[12];
+// System State Flags
+extern bool arrived;
+extern bool daresettare;
+extern bool sd;
+extern bool connected;
+extern bool conf;
+extern bool AP;
+extern bool wifi;
+extern bool accesspoint;
 
-String topic = "";
-String nameBinESP = "";
-String nameBinServer;
-String topicListen;
-String timezone_it = "CET-1CEST,M3.5.0,M10.5.0/3";
-const char *verionBoard = STR(YEAR) "V" STR(VERSION);
+// Sensor Status Flags
+extern bool sps, ozone, pmsa003, gas, sht, ane, low, lux, soil;
+extern bool sen55, scd30, scd41, mics4514;
+
+// Hardware Control Flags
+extern bool relay1, relay2;
+
+// Device Information
+extern char myConcatenation[12];
+extern String topic;
+extern String nameBinESP;
+extern String nameBinServer;
+extern String topicListen;
+extern String timezone_it;
+extern const char *verionBoard;
+
+// Counters and Control Variables
+extern int dir;
+extern int count;
+extern int i2cControl;
+extern int GasCicle;
+extern int saveCounterSD;
+extern int saveCounterSPIFFS;
+extern int epochs;
+extern int tmpRelay, tmpRelay1, tmpPausa, tmpTotale;
+extern int resetCount;
+
+// Timing Variables
+extern unsigned long timeNow;
+extern unsigned long timeLast;
+extern unsigned long diffe;
+
+// Button State (Volatile for ISR)
+extern volatile int state;
+extern volatile int state_short;
+extern volatile int state_long;
+extern volatile unsigned long current_high;
+extern volatile unsigned long current_low;
 
 /**********************************
- *     VARIABILI DI STATO         *
+ *    HARDWARE OBJECT INSTANCES   *
  **********************************/
-bool sps, ozone, pmsa003, gas, sht, ane, low, lux, soil;
-bool sen55, scd30, scd41, mics4514;
-bool accesspoint, relay1, relay2;
 
-int i2cControl = 0;
-int GasCicle = 0;
-int saveCounterSD = 0;
-int saveCounterSPIFFS = 0;
-int epochs = 0;
-int tmpRelay, tmpRelay1, tmpPausa, tmpTotale;
-int resetCount = 0;
+// Web Server
+extern AsyncWebServer server;
 
-unsigned long timeNow = 0;
-unsigned long timeLast = 0;
-unsigned long diffe = 0;
+// FreeRTOS Task Handles
+extern TaskHandle_t Task1;
+extern TaskHandle_t Task2;
 
-volatile int state = LOW;
-volatile int state_short = LOW;
-volatile int state_long = LOW;
-volatile unsigned long current_high;
-volatile unsigned long current_low;
+// Light Sensor
+extern BH1750 lightMeter;
+
+// Gas Sensors
+extern DFRobot_MICS_I2C mics;
+extern DFRobot_OzoneSensor Ozone;
+extern GAS_GMXXX<TwoWire> sensore;
+
+// Particulate Matter Sensor
+extern SerialPM pms;
+
+// Temperature & Humidity Sensors
+extern SHT21 sht21;
+extern SensirionI2CSen5x sen5x;
+extern SensirionI2cScd30 scd3x;
+extern SensirionI2cScd4x scd4x;
+
+// Modbus Sensors (Anemometer, Soil)
+extern ModbusSensorLibrary sensors;
+
+// GPS
+extern SFE_UBLOX_GNSS myGNSS;
+extern int GPSBaud;
+extern double latitude;
+extern double longitude;
+extern byte SIV;
+
+// SPI and Network Clients
+extern SPIClass spi;
+extern WiFiClient clientWifi;
+extern WiFiClient clientota;
+extern MQTTClient clientMQTT;
+
+// Pollutant Tracking
+extern std::vector<String> Pollutants;
+extern std::vector<String> PollutantsMissing;
 
 /**********************************
- *     OGGETTI SENSORI E HW       *
+ *        SENSOR DATA             *
  **********************************/
-AsyncWebServer server(80);
-TaskHandle_t Task1;
-TaskHandle_t Task2;
-BH1750 lightMeter;
 
-DFRobot_MICS_I2C mics(&Wire, MICS_I2C_ADDRESS);
-DFRobot_OzoneSensor Ozone;
-GAS_GMXXX<TwoWire> sensore;
-SerialPM pms(PMSA003, RX_PMS_PIN, TX_PMS_PIN);
-SHT21 sht21;
-SensirionI2CSen5x sen5x;
-SensirionI2cScd30 scd3x;
-SensirionI2cScd4x scd4x;
-ModbusSensorLibrary sensors(RO_PIN, DI_PIN, DE_PIN, RE_PIN);
+// Ozone Sensor Data
+extern float O3;
+extern float adc1_O3, adc2_O3;
 
-std::vector<String> Pollutants;
-std::vector<String> PollutantsMissing;
+// Multi-Gas Sensor Data (NO2, Ethanol, VOC, CO, NH3)
+extern float no2, c2h5oh, voc, co, nh3;
 
-SFE_UBLOX_GNSS myGNSS;
-int GPSBaud = 9600;
-double latitude = 0;
-double longitude = 0;
-byte SIV;
+// Gas Sensor Calibration Constants (from manufacturer PDF)
+extern float GM102B_init, GM102B_dV, GM102B_ppm;  // NO2
+extern float GM302B_init, GM302B_dV, GM302B_ppm;  // Ethanol
+extern float GM502B_init, GM502B_dV, GM502B_ppm;  // VOC
+extern float GM702B_init, GM702B_dV, GM702B_ppm;  // CO
 
-SPIClass spi = SPIClass();
-WiFiClient clientWifi;
-WiFiClient clientota;
-MQTTClient clientMQTT(512);
+// Particulate Matter Data (PM1.0, PM2.5, PM10)
+extern float pmAe1_0, pmAe2_5, pmAe10_0;
+extern float pmAe1_0Test, pmAe2_5Test, pmAe10_0Test;
+
+// SEN55 Sensor Data
+extern float sen55_temp, sen55_hum;
+extern float no2_index, voc_index;
+
+// SCD30 CO2 Sensor Data
+extern float scd30_temp, scd30_hum, scd30_co2;
+
+// SCD41 CO2 Sensor Data
+extern float scd41_temp, scd41_hum;
+extern uint16_t scd41_co2;
+
+// Anemometer Data (Wind Speed & Direction)
+extern short windDirection_ane;
+extern float windSpeed_ane, temperature_ane, humidity_ane, pressure_ane;
+
+// Soil Moisture Sensor Data
+extern float soil_ph, soil_temperature, soil_humidity;
+extern int soil_conductivity;
+extern float soil_nitrogen, soil_phosphorus, soil_potassium;
 
 /**********************************
- *   SENSOR DATA & MISURE RAW     *
+ *      JSON DATA MANAGEMENT      *
  **********************************/
-// Ozone
-float O3 = 0.0;
-float adc1_O3, adc2_O3;
-
-// Multigas
-float no2, c2h5oh, voc, co;
-float nh3;
-
-// Calibration constants from PDF
-float GM102B_init = 1.41, GM102B_dV = -1.03, GM102B_ppm = 5;
-float GM302B_init = 0.94, GM302B_dV = -0.46, GM302B_ppm = 50;
-float GM502B_init = 1.42, GM502B_dV = -0.89, GM502B_ppm = 50;
-float GM702B_init = 1.22, GM702B_dV = 0.87, GM702B_ppm = 150;
-
-// PMS/SPS
-float pmAe1_0, pmAe2_5, pmAe10_0;
-float pmAe1_0Test, pmAe2_5Test, pmAe10_0Test;
-
-// SEN55
-float sen55_temp = 0.0;
-float sen55_hum = 0.0;
-float no2_index = 0;
-float voc_index = 0;
-
-// SCD30
-float scd30_temp = 0.0;
-float scd30_hum = 0.0;
-float scd30_co2 = 0.0;
-
-// SCD41
-float scd41_temp = 0.0;
-float scd41_hum = 0.0;
-uint16_t scd41_co2 = 0;
-
-// Anemometro
-short windDirection_ane;
-float windSpeed_ane;
-float temperature_ane;
-float humidity_ane;
-float pressure_ane;
-
-// Soil Moisture
-float soil_ph = 0.0;
-float soil_temperature = 0.0;
-float soil_humidity = 0.0;
-int soil_conductivity = 0.0;
-float soil_nitrogen = 0.0;
-float soil_phosphorus = 0.0;
-float soil_potassium = 0.0;
+extern JsonDocument checkSensor;
+extern JsonDocument doc;
+extern JsonDocument info;
+extern char stringCheckSensor[512];
+extern char stringInfo[512];
+extern char jsonOutput[512];
+extern String jsonWifi;
 
 /**********************************
- *         GESTIONE JSON          *
+ *    NETWORK CONFIGURATION       *
  **********************************/
-JsonDocument checkSensor;
-JsonDocument doc;
-JsonDocument info;
-char stringCheckSensor[512];
-char stringInfo[512];
-char jsonOutput[512];
+// NTP Servers
+extern const char *ntpServer;
+extern const char *ntpServer2;
 
-String jsonWifi = "";
+// Access Point Configuration
+extern char ssidAP[18];
+extern char psswdAP[10];
+extern char psswdAPssid[10];
 
-/**********************************
- *     CONFIGURAZIONE RETE        *
- **********************************/
-const char *ntpServer = "pool.ntp.org";
-const char *ntpServer2 = "ntp.unisa.it";
-char ssidAP[18];
-char psswdAP[10];
-char psswdAPssid[10];
-String eeprom_ssid = "";
-String eeprom_psswd = "";
-bool arrivedlow = false;
+// WiFi Credentials from EEPROM
+extern String eeprom_ssid;
+extern String eeprom_psswd;
+extern bool arrivedlow;
 
 /**********************************
- *        SERVER/MQTT             *
+ *   MQTT & SERVER CONFIGURATION  *
  **********************************/
-const char *mqtt_server = "beta.sensesquare.eu";
-int portaMQTT = 1883;
-String host = "sensy.sensesquare.eu";
-int port = 5000;
-long contentLength = 0;
-bool isValidContentType = false;
-bool GPSsensor = false;
+extern const char *mqtt_server;
+extern int portaMQTT;
+extern String host;
+extern int port;
+extern long contentLength;
+extern bool isValidContentType;
+extern bool GPSsensor;
 
 /**********************************
  *   TABELLE CALIBRAZIONE GAS     *
  **********************************/
-// NO2 – GM102B
-const float gm102b_rh_offset[4][7] PROGMEM = {
-    {-10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0},
-    {1.71, 1.58, 1.45, 1.39, 1.12, 1.00, 0.89},
-    {1.49, 1.32, 1.28, 1.08, 0.99, 0.88, 0.71},
-    {1.28, 1.15, 10.9, 0.90, 0.86, 0.71, 0.68}};
+/**********************************
+ *   GAS SENSOR CALIBRATION TABLES *
+ **********************************/
 
-const float gm102b_u2gas[2][12] PROGMEM = {
-    {0.0, 0.21, 0.39, 0.7, 0.95, 1.15, 1.35, 1.45, 1.6, 1.69, 1.79, 1.81},
-    {0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0}};
+// NO2 Sensor (GM102B) - Humidity/Temperature Compensation
+extern const float gm102b_rh_offset[4][7] PROGMEM;
+extern const float gm102b_u2gas[2][12] PROGMEM;
 
-// Ethanol – GM302B
-const float gm302b_rh_offset[4][13] PROGMEM = {
-    {-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0},
-    {1.71, 1.61, 1.58, 1.50, 1.42, 1.30, 1.25, 1.18, 1.15, 1.12, 1.00, 0.92, 0.88},
-    {1.45, 1.36, 1.33, 1.28, 1.20, 1.11, 1.08, 1.00, 0.98, 0.95, 0.85, 0.79, 0.73},
-    {1.27, 1.20, 1.18, 1.10, 1.05, 0.95, 0.92, 0.88, 0.86, 0.81, 0.72, 0.69, 0.64}};
+// Ethanol Sensor (GM302B) - Humidity/Temperature Compensation
+extern const float gm302b_rh_offset[4][13] PROGMEM;
+extern const float gm302b_u2gas[2][11] PROGMEM;
 
-const float gm302b_u2gas[2][11] PROGMEM = {
-    {1.25, 1.5, 2.0, 2.25, 2.5, 3.1, 3.3, 3.6, 3.7, 3.8, 3.85},
-    {0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0}};
+// VOC Sensor (GM502B) - Humidity/Temperature Compensation
+extern const float gm502b_rh_offset[4][13] PROGMEM;
+extern const float gm502b_u2gas[2][9] PROGMEM;
 
-const float gm502b_rh_offset[4][13] PROGMEM = {
-    {-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0},  // °C
-    {1.71, 1.62, 1.54, 1.50, 1.42, 1.30, 1.25, 1.16, 1.14, 1.11, 1.00, 0.92, 0.88}, // Rs/R0 @ 30%RH
-    {1.45, 1.38, 1.35, 1.28, 1.21, 1.11, 1.08, 1.00, 0.98, 0.96, 0.85, 0.79, 0.75}, // Rs/R0 @ 60%RH
-    {1.25, 1.20, 1.18, 1.10, 1.05, 0.95, 0.92, 0.88, 0.86, 0.81, 0.73, 0.68, 0.62}  // Rs/R0 @ 85%RH
-};
+// CO Sensor (GM702B) - Humidity/Temperature Compensation
+extern const float gm702b_rh_offset[4][7] PROGMEM;
+extern const float gm702b_u2gas[2][9] PROGMEM;
 
-const float gm502b_u2gas[2][9] PROGMEM = {
-    {2.52, 2.90, 3.20, 3.40, 3.60, 3.90, 4.05, 4.15, 4.20}, // Alcohol [V]
-    {0.0, 1.0, 3.5, 5.0, 10.0, 30.0, 50.0, 80.0, 100.0}     // VOC [ppm]
-};
+/**********************************
+ *   WIFI SNIFFER CONFIGURATION   *
+ **********************************/
 
-// Tabelle di offset per GM702B in funzione di temperatura e umidità relativa
-const float gm702b_rh_offset[4][7] PROGMEM = {
-    {-10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0}, // °C
-    {1.71, 1.58, 1.45, 1.38, 1.13, 1.01, 0.88}, // Rs/R0 @ 30%RH
-    {1.47, 1.32, 1.28, 1.08, 0.98, 0.88, 0.72}, // Rs/R0 @ 60%RH
-    {1.28, 1.15, 1.08, 0.90, 0.87, 0.71, 0.68}  // Rs/R0 @ 85%RH
-};
-
-// Tabella di conversione tensione-CO (ppm) per GM702B
-const float gm702b_u2gas[2][9] PROGMEM = {
-    {0.25, 0.65, 0.98, 1.35, 1.8, 1.98, 2.1, 2.38, 2.42},     // V
-    {0.0, 5.0, 10.0, 20.0, 50.0, 100.0, 160.0, 500.0, 1000.0} // CO [ppm]
-};
-
-// ===== CONFIGURAZIONE =====
-extern const int HOP_INTERVAL_MS;      // ms per canale
+// Channel Hopping Configuration
+extern const int HOP_INTERVAL_MS;
 extern const int CHANNEL_MIN;
 extern const int CHANNEL_MAX;
 extern const unsigned long PRINT_INTERVAL_MS;
 
-// Soglie per sessioni / filtri
+// Session and Filter Thresholds
 extern const uint32_t INACTIVITY_TIMEOUT_MS;
 extern const uint32_t ACTIVE_WINDOW_MS;
 extern const uint32_t FIXED_THRESHOLD_MS;
 extern const uint32_t DEVICE_FORGET_MS;
 
-// Limiti tabella
+// Device Table Size Limit
 #define MAX_DEVICES 512
 
-// ===== Strutture =====
+// WiFi Sniffer Data Structures
 struct DeviceInfo {
-  uint8_t mac[6];
-  int lastRssi;
-  uint32_t lastSeen;       // millis
-  uint32_t firstSeen;      // millis (quando è stato creato il record)
-  uint32_t count;          // numero di pacchetti visti
-  int firstChannel;
-
-  // Campi per sessione / accumulo tempo
-  uint32_t sessionStart;   // millis, 0 se non in sessione
-  uint32_t cumulativeSeenMs; // ms totali accumulati da sessioni chiuse
+    uint8_t mac[6];
+    int lastRssi;
+    uint32_t lastSeen;           // Timestamp in millis
+    uint32_t firstSeen;          // When device was first detected
+    uint32_t count;              // Number of packets seen
+    int firstChannel;            // Channel where first seen
+    uint32_t sessionStart;       // Session start time (0 if not in session)
+    uint32_t cumulativeSeenMs;   // Total accumulated time from closed sessions
 };
 
 typedef struct {
-  uint8_t mac[6];
-  int8_t rssi;
-  uint8_t channel;
-  uint8_t frame_type;
-  uint8_t frame_subtype;
-  uint32_t ts;
+    uint8_t mac[6];
+    int8_t rssi;
+    uint8_t channel;
+    uint8_t frame_type;
+    uint8_t frame_subtype;
+    uint32_t ts;
 } SniffMsg;
 
-// Stato globale (definiti in main.cpp)
+// WiFi Sniffer Global State
 extern DeviceInfo devices[MAX_DEVICES];
 extern int devicesCount;
 extern portMUX_TYPE devicesMux;
@@ -399,27 +415,27 @@ static TaskHandle_t channelHopHandle = NULL;
 static volatile bool channelHopShouldStop = false;
 
 typedef void (*mqtt_disconnect_cb_t)();
+// WiFi Sniffer Additional Configuration
+typedef void (*mqtt_disconnect_cb_t)();
 typedef void (*mqtt_reconnect_cb_t)();
 
-// MQTT callbacks + saved creds per doFullSweepAndReconnect
-static mqtt_disconnect_cb_t mqttDisconnectCb = NULL;
-static mqtt_reconnect_cb_t mqttReconnectCb = NULL;
+extern mqtt_disconnect_cb_t mqttDisconnectCb;
+extern mqtt_reconnect_cb_t mqttReconnectCb;
+extern const unsigned long SWEEP_DURATION_MS;
+extern SemaphoreHandle_t sweepDoneSem;
+extern volatile bool monitorDone;
+extern int num_devices_sniffed;
+extern int avg_time_per_device;
 
-const unsigned long SWEEP_DURATION_MS = 20000UL; // 20s sweep
+/**********************************
+ *     FUNCTION DECLARATIONS      *
+ **********************************/
 
-// sincronizzazione sweep -> manager
-static SemaphoreHandle_t sweepDoneSem = NULL;
-
-// flag condiviso monitorDone: il monitor imposta true quando ha finito la sua attività
-static volatile bool monitorDone = false;
-int num_devices_sniffed = 0;
-int avg_time_per_device = 0;
-
-// Funzioni generiche
+// ===== Utility Functions =====
 int dir_wind_fix(int dire);
 float round_float(float value);
 
-// EEPROM
+// ===== EEPROM Management =====
 void write_inside_eeprom(bool val, int addr);
 void read_topic_eeprom();
 void read_version_eeprom();
@@ -434,10 +450,10 @@ void check_vergin_eeprom();
 void delete_info_sensy();
 void delete_wifi_settings();
 
-// I2C e periferiche
+// ===== I2C and Hardware Initialization =====
 void init_i2c();
 
-// Sensori multigas
+// ===== Multi-Gas Sensors =====
 bool init_multigas();
 void read_multigas();
 float correct_gas_value(float u, float temp, float humidity, float *u_corr, size_t size);
@@ -449,38 +465,38 @@ float get_co_ppm(uint32_t raw, float temp, float humidity);
 bool init_mics();
 float read_mics(uint8_t gasTypes, const char *gasNames);
 
-// Sensori specifici
+// ===== Ozone Sensor =====
 bool init_ozone();
 int16_t read_ozone();
 
+// ===== Particulate Matter Sensors =====
 bool init_pmsA003();
 void read_pmsA003();
-
 bool init_sps30();
 bool read_sps30(float *pm1, float *pm2, float *pm10);
 void print_sps30_values(float pm1, float pm2, float pm10);
-
 bool init_sen55();
 bool read_sen55();
 
+// ===== CO2 Sensors =====
 bool init_scd30();
 bool read_scd30();
-
 bool init_scd4x();
 bool read_scd4x();
 
+// ===== Light Sensor =====
 bool init_luxometer();
 float read_luxometer();
 
+// ===== Sensor Diagnostics =====
 void check_sensors_diagnostics();
 void send_sensors_diagnostics();
-
 float calibrate(float raw, float init, float dV, float ppm);
 
-// GPS
+// ===== GPS =====
 bool init_gps();
 
-// RTC e tempo
+// ===== RTC and Time Management =====
 void init_rtc();
 int get_epoch();
 int get_epoch_storage();
@@ -488,7 +504,7 @@ unsigned long get_epoch_ntp_server();
 void set_rtc(int timestamp);
 void set_timezone(String timezone);
 
-// WiFi e Access Point
+// ===== WiFi and Network =====
 bool connect_wifi_network();
 void init_wifi();
 void create_access_point();
@@ -496,7 +512,7 @@ void disconnect_access_point();
 void get_mac_address();
 String get_id_square();
 
-// MQTT
+// ===== MQTT Communication =====
 void init_mqtt();
 void connect_mqtt_client();
 void loop_mqtt();
@@ -505,12 +521,12 @@ void read_message_received_mqtt(String &topic, String &payload);
 void delete_message_received_mqtt();
 void check_reply_ID();
 
-// OTA
+// ===== OTA Updates =====
 String get_header_value(String header, String headerName);
 void check_update_OTA();
 void exec_update_OTA();
 
-// Storage SPIFFS e SD
+// ===== Storage (SPIFFS and SD Card) =====
 void init_spiffs();
 String read_file_storage(fs::FS &fs, const char *path);
 bool write_file_storage(fs::FS &fs, const char *path, const char *message);
@@ -523,7 +539,7 @@ File find_bin_file(fs::FS &fs, const char *path);
 File find_first_bin_file(fs::FS &fs, const char *directory, String &foundFilePath);
 void updateFromFile(File updateBin, const char *filePath);
 
-// Pulsanti
+// ===== Button Management =====
 void read_reset_button();
 void debounce_delay();
 void handle_button_press();
@@ -534,70 +550,87 @@ void press_short_time_button();
 void press_long_time_button();
 void check_pressing_button();
 
-// Anemometro
+// ===== Environmental Sensors (Modbus) =====
 void read_anemometer();
-
-// Soil Moisture
 bool check_soil_moisture();
 void read_soil_moisture();
 
-// Rele
+// ===== Relay Control =====
 bool init_relay(int relayPin);
 
-// Task paralleli
+// ===== FreeRTOS Tasks =====
 void loop_monitoring(void *pvParameters);
 void loop_sniffer(void *pvParameters);
 void loop_0_core(void *pv);
 void loop_1_core(void *pv);
 
-// Utility
+// ===== Utility Functions =====
 bool find_arduino_devices();
-
 bool get_nearest_data(const String &params);
 void parse_response(const String &payload);
 void process_token(const String &token);
 String vector_to_encoded_json_array(const std::vector<String> &vec);
 String get_list_wifi();
 
-// ===== Funzioni esportate =====
+// ===== WiFi Sniffer API =====
 
-// Implementazione fornita in sniffer.cpp. Puoi registrarla con esp_wifi_set_promiscuous_rx_cb.
+/**
+ * WiFi packet sniffer callback (ISR)
+ * Registers with esp_wifi_set_promiscuous_rx_cb
+ */
 void IRAM_ATTR wifi_sniffer_packet(void* buf, wifi_promiscuous_pkt_type_t type);
 
-// ===== API di controllo (da chiamare dal codice utente) =====
-
-// Inizializza internals dello sniffer (queue, task consumer, printer). Chiamare una volta in setup().
+/**
+ * Initialize sniffer internals (queue, consumer task, printer task)
+ * Call once during setup()
+ */
 void snifferInit();
 
-// Avvia lo sniffer in modalità "single-channel" (promiscuous sul canale corrente).
-// Utile se vuoi mantenere la STA connessa e sniffare solo il canale corrente.
-// Non avvia il channel hopper.
+/**
+ * Start sniffer in single-channel mode
+ * Useful for monitoring current channel while STA is connected
+ * Does not start channel hopping
+ */
 void startSnifferSingleChannel();
 
-// Ferma lo sniffer (disabilita promiscuous e callback).
+/**
+ * Stop the sniffer (disables promiscuous mode and callback)
+ */
 void stopSniffer();
 
-// Avvia il task che esegue channel hopping (cambia canale periodicamente).
-// startSnifferSingleChannel() deve essere chiamato prima per abilitare il ricevitore.
+/**
+ * Start channel hopping task
+ * Call startSnifferSingleChannel() first to enable receiver
+ */
 void startChannelHopTask();
 
-// Ferma il task di channel hopping in modo sicuro.
+/**
+ * Stop channel hopping task safely
+ */
 void stopChannelHopTask();
 
-// doFullSweepAndReconnect: esegue uno sweep "full" time-sliced.
-// - Disconnette temporaneamente la STA (invocando la callback mqttDisconnect se registrata).
-// - Attiva promiscuous + channel hop per sweepMs.
-// - Ferma lo sniffer e ripristina la STA usando le credenziali salvate.
-// - Alla fine invoca mqttReconnect callback se registrata.
-//
-// ATTENZIONE: Questa funzione effettua operazioni di WiFi (stop/init) e può bloccare:
-// chiamala da un task separato se non vuoi bloccare il loop principale.
+/**
+ * Perform a full sweep with time-slicing
+ * - Temporarily disconnects STA (calls mqttDisconnect callback if registered)
+ * - Enables promiscuous mode + channel hopping for sweepMs duration
+ * - Stops sniffer and restores STA using saved credentials
+ * - Calls mqttReconnect callback at the end if registered
+ * 
+ * WARNING: This function performs WiFi operations (stop/init) and can block
+ * Call from a separate task if you don't want to block the main loop
+ */
 void doFullSweepAndReconnect(unsigned long sweepMs);
 
-// ===== Helper utili =====
-// Converte MAC in stringa (alloca su stack interno, ritorna String).
+/**
+ * Convert MAC address to string format (XX:XX:XX:XX:XX:XX)
+ */
 String macToString(const uint8_t *mac);
 
-// Trova indice device (thread-safe se chiami con devicesMux o usi findDeviceIndexLocked in impl).
+/**
+ * Find device index in the devices array
+ * Thread-safe when called with devicesMux or using findDeviceIndexLocked internally
+ */
 int findDeviceIndex(const uint8_t *mac);
+
+#endif // MAIN_H
 
